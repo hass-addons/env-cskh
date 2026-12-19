@@ -1,0 +1,10 @@
+{
+  "domain": "evn_cskh",
+  "name": "EVN CSKH",
+  "version": "0.1.0",
+  "config_flow": true,
+  "documentation": "https://github.com/example/evn-cskh-ha",
+  "requirements": [],
+  "codeowners": [],
+  "iot_class": "cloud_polling"
+}

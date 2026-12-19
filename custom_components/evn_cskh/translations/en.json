@@ -1,0 +1,17 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EVN CSKH",
+        "description": "Đăng nhập bằng số điện thoại và mật khẩu app EVN CSKH.",
+        "data": {
+          "phone": "Số điện thoại",
+          "password": "Mật khẩu"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Sai số điện thoại hoặc mật khẩu."
+    }
+  }
+}

@@ -1,0 +1,200 @@
+"""Async-free (urllib) client for EVN CSKH daily/monthly electricity consumption.
+
+Flow (captured from EVN CSKH Android app v1.1.261217):
+  1. POST https://cskh.evn.com.vn/cskh/v1/auth/login
+     body {"username": phone, "password": password, "deviceInfo": {...}}
+     -> accessToken (15 min JWT), refreshToken (uuid), data.maKhang / data.maDviqly
+  2. POST /cskh/v1/auth/refresh (with cookie XCSKH-Secure-PREF=<refreshToken>)
+     body {"refreshToken", "maKhachhang", "donviquanly"} -> new tokens
+  3. GET  /cskh/v1/user/switch/{maKhang} -> regional accessToken
+  4. GET  https://apicskhevn.npc.com.vn/api/evn/customers/diemdo -> MA_DDO
+  5. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangngay
+     body {"MA_DVIQLY","MA_DDO","TU_NGAY":"dd/mm/yyyy","DEN_NGAY":"dd/mm/yyyy"}
+  6. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangthang
+     body {"MA_DVIQLY","MA_DDO","MA_KHANG","TU_THANG_NAM":"mm/yyyy","DEN_THANG_NAM":"mm/yyyy"}
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import urllib.error
+import urllib.request
+
+EVN_BASE = "https://cskh.evn.com.vn/cskh/v1"
+NPC_BASE = "https://apicskhevn.npc.com.vn/api/evn"
+
+COMMON_HEADERS = {
+    "accept": "application/json, text/plain, */*",
+    "x-client-type": "APP",
+    "x-client-channel": "APP",
+    "x-app-version": "1.1.261217",
+    "content-type": "application/json",
+    "user-agent": "okhttp/4.9.2",
+    "origin": "https://cskh.evn.com.vn",
+}
+
+DEFAULT_DEVICE_ID = "701a240fa9100166"
+DEFAULT_DEVICE_TYPE = "Android/OnePlus 13R"
+
+
+class EvnCskhError(Exception):
+    """Generic EVN API error."""
+
+
+class EvnAuthError(EvnCskhError):
+    """Authentication or token error."""
+
+
+class EvnCskhClient:
+    """Small client usable standalone or inside Home Assistant."""
+
+    def __init__(self, phone: str, password: str, device_id: str = DEFAULT_DEVICE_ID,
+                 device_type: str = DEFAULT_DEVICE_TYPE) -> None:
+        self.phone = phone
+        self.password = password
+        self.device_id = device_id
+        self.device_type = device_type
+        self.access_token: str | None = None
+        self.refresh_token: str | None = None
+        self.regional_token: str | None = None
+        self.ma_khang: str | None = None
+        self.ma_dviqly: str | None = None
+        self.ma_ddo: str | None = None
+
+    def _request(self, method: str, url: str, body: dict | None = None,
+                 token: str | None = None, extra_headers: dict | None = None) -> tuple[int, dict | str]:
+        headers = dict(COMMON_HEADERS)
+        if token:
+            headers["authorization"] = f"Bearer {token}"
+        if extra_headers:
+            headers.update(extra_headers)
+        # The EVN gateway requires x-deviceid on refresh too (captured flow).
+        if extra_headers and "cookie" in extra_headers and "x-deviceid" not in headers:
+            headers["x-deviceid"] = self.device_id
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                text = resp.read().decode("utf-8")
+                status = resp.status
+        except urllib.error.HTTPError as err:
+            text = err.read().decode("utf-8", errors="replace")
+            status = err.code
+        try:
+            return status, json.loads(text)
+        except json.JSONDecodeError:
+            return status, text
+
+    def login(self) -> None:
+        status, payload = self._request("POST", f"{EVN_BASE}/auth/login", {
+            "username": self.phone,
+            "password": self.password,
+            "deviceInfo": {
+                "deviceId": self.device_id,
+                "deviceType": self.device_type,
+                "clientType": "APP",
+            },
+        })
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            raise EvnAuthError(f"Login failed ({status}): {payload}")
+        data = payload["data"]
+        self.access_token = data["accessToken"]
+        self.refresh_token = data.get("refreshToken")
+        info = data.get("data") or {}
+        self.ma_khang = info.get("maKhang")
+        self.ma_dviqly = info.get("maDviqly")
+        if not self.ma_khang or not self.ma_dviqly:
+            raise EvnAuthError("Login response missing maKhang/maDviqly")
+        self.regional_token = None
+
+    def refresh(self) -> bool:
+        if not self.refresh_token or not self.ma_khang or not self.ma_dviqly:
+            return False
+        status, payload = self._request(
+            "POST", f"{EVN_BASE}/auth/refresh",
+            {"refreshToken": self.refresh_token, "maKhachhang": self.ma_khang,
+             "donviquanly": self.ma_dviqly},
+            extra_headers={"cookie": f"XCSKH-Secure-PREF={self.refresh_token}"},
+        )
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            return False
+        data = payload.get("data") or {}
+        if not data.get("accessToken"):
+            return False
+        self.access_token = data["accessToken"]
+        self.refresh_token = data.get("refreshToken") or self.refresh_token
+        return True
+
+    def ensure_session(self) -> None:
+        if not self.access_token and not self.refresh():
+            self.login()
+
+    def switch_customer(self) -> str:
+        self.ensure_session()
+        status, payload = self._request("GET", f"{EVN_BASE}/user/switch/{self.ma_khang}",
+                                        token=self.access_token)
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            raise EvnAuthError(f"Switch customer failed ({status}): {payload}")
+        token = (payload.get("data") or {}).get("accessToken")
+        if not token:
+            raise EvnAuthError("Switch response missing accessToken")
+        self.regional_token = token
+        return token
+
+    def fetch_meter_point(self) -> dict:
+        if not self.regional_token:
+            self.switch_customer()
+        status, payload = self._request("GET", f"{NPC_BASE}/customers/diemdo",
+                                        token=self.regional_token)
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            raise EvnCskhError(f"diemdo failed ({status}): {payload}")
+        items = payload.get("data") or []
+        if not items:
+            raise EvnCskhError("No measurement point found")
+        item = items[0]
+        self.ma_ddo = item.get("MA_DDO")
+        self.ma_dviqly = item.get("MA_DVIQLY") or self.ma_dviqly
+        self.ma_khang = item.get("MA_KHANG") or self.ma_khang
+        return item
+
+    def _post_npc(self, path: str, body: dict) -> list[dict]:
+        if not self.regional_token:
+            self.switch_customer()
+        status, payload = self._request("POST", f"{NPC_BASE}/{path}", body,
+                                        token=self.regional_token)
+        if status == 401:
+            # Regional token expired -> re-switch once.
+            self.switch_customer()
+            status, payload = self._request("POST", f"{NPC_BASE}/{path}", body,
+                                            token=self.regional_token)
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            raise EvnCskhError(f"{path} failed ({status}): {payload}")
+        return payload.get("data") or []
+
+    def fetch_daily(self, start: dt.date | None = None, end: dt.date | None = None) -> list[dict]:
+        """Daily consumption between start and end (inclusive), default current month."""
+        if not self.ma_ddo:
+            self.fetch_meter_point()
+        today = dt.date.today()
+        start = start or today.replace(day=1)
+        end = end or today
+        return self._post_npc("tracuu/diennangngay", {
+            "MA_DVIQLY": self.ma_dviqly,
+            "MA_DDO": self.ma_ddo,
+            "TU_NGAY": start.strftime("%d/%m/%Y"),
+            "DEN_NGAY": end.strftime("%d/%m/%Y"),
+        })
+
+    def fetch_monthly(self, year: int | None = None) -> list[dict]:
+        """Monthly consumption for the whole year."""
+        if not self.ma_ddo:
+            self.fetch_meter_point()
+        year = year or dt.date.today().year
+        return self._post_npc("tracuu/diennangthang", {
+            "MA_DVIQLY": self.ma_dviqly,
+            "MA_DDO": self.ma_ddo,
+            "MA_KHANG": self.ma_khang,
+            "TU_THANG_NAM": f"01/{year}",
+            "DEN_THANG_NAM": f"12/{year}",
+        })

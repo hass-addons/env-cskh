@@ -1,0 +1,4 @@
+DOMAIN = "evn_cskh"
+CONF_PHONE = "phone"
+CONF_PASSWORD = "password"
+DEFAULT_SCAN_INTERVAL_MINUTES = 60
