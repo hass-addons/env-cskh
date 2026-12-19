@@ -8,10 +8,18 @@
           "phone": "Số điện thoại",
           "password": "Mật khẩu"
         }
+      },
+      "contracts": {
+        "title": "Chọn hợp đồng cần theo dõi",
+        "description": "",
+        "data": {
+          "contracts": "Chọn hợp đồng cần theo dõi"
+        }
       }
     },
     "error": {
-      "invalid_auth": "Sai số điện thoại hoặc mật khẩu."
+      "invalid_auth": "Sai số điện thoại hoặc mật khẩu.",
+      "no_contract_selected": "Bạn phải chọn ít nhất một hợp đồng."
     }
   }
 }

@@ -8,10 +8,18 @@
           "phone": "Số điện thoại",
           "password": "Mật khẩu"
         }
+      },
+      "contracts": {
+        "title": "Select contracts to monitor",
+        "description": "",
+        "data": {
+          "contracts": "Contracts"
+        }
       }
     },
     "error": {
-      "invalid_auth": "Sai số điện thoại hoặc mật khẩu."
+      "invalid_auth": "Sai số điện thoại hoặc mật khẩu.",
+      "no_contract_selected": "Select at least one contract."
     }
   }
 }

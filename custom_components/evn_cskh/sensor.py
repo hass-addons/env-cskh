@@ -7,17 +7,19 @@ from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import EvnCoordinator
+from . import EvnCoordinator, entry_contracts
 from .const import DOMAIN
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities) -> None:
     coordinator: EvnCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entities = [
-        EvnTodaySensor(coordinator, entry),
-        EvnMonthTotalSensor(coordinator, entry),
-        EvnMonthlySeriesSensor(coordinator, entry),
-    ]
+    entities = []
+    for ma_khang in entry_contracts(entry):
+        entities.extend([
+            EvnTodaySensor(coordinator, entry, ma_khang),
+            EvnMonthTotalSensor(coordinator, entry, ma_khang),
+            EvnMonthlySeriesSensor(coordinator, entry, ma_khang),
+        ])
     async_add_entities(entities)
 
 
@@ -25,13 +27,30 @@ class EvnBaseSensor(CoordinatorEntity[EvnCoordinator], SensorEntity):
     _attr_native_unit_of_measurement = "kWh"
     _attr_state_class = SensorStateClass.TOTAL
 
-    def __init__(self, coordinator: EvnCoordinator, entry) -> None:
+    def __init__(self, coordinator: EvnCoordinator, entry, ma_khang: str) -> None:
         super().__init__(coordinator)
+        self._ma_khang = ma_khang
+        self._entry = entry
+        self._is_default = ma_khang == getattr(coordinator, "_default_contract", ma_khang)
+        label = ma_khang
+        names = entry.data.get("contract_names") or {}
+        if names.get(ma_khang):
+            parts = names[ma_khang].split(" - ")
+            if len(parts) >= 2:
+                label = f"{ma_khang} - {parts[1]}"
+        device_key = entry.entry_id if self._is_default else f"{entry.entry_id}_{ma_khang}"
         self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": f"EVN CSKH {coordinator.client.ma_khang}",
+            "identifiers": {(DOMAIN, device_key)},
+            "name": f"EVN CSKH {label}",
             "manufacturer": "EVN",
         }
+        self._id_suffix = "" if self._is_default else f"_{ma_khang}"
+
+    def _contract_data(self) -> dict:
+        contracts = self.coordinator.data.get("contracts", {})
+        if self._ma_khang in contracts:
+            return contracts[self._ma_khang]
+        return self.coordinator.data
 
 
 class EvnTodaySensor(EvnBaseSensor):
@@ -40,11 +59,11 @@ class EvnTodaySensor(EvnBaseSensor):
 
     @property
     def unique_id(self) -> str:
-        return f"{self.coordinator.entry.entry_id}_today"
+        return f"{self.coordinator.entry.entry_id}{self._id_suffix}_today"
 
     @property
     def _latest_day(self):
-        daily = self.coordinator.data.get("daily", {})
+        daily = self._contract_data().get("daily", {})
         if not daily:
             return None, None
         today = dt.date.today().strftime("%d/%m/%Y")
@@ -61,7 +80,7 @@ class EvnTodaySensor(EvnBaseSensor):
     @property
     def extra_state_attributes(self):
         date, _ = self._latest_day
-        return {"date": date, "daily": self.coordinator.data.get("daily", {})}
+        return {"date": date, "daily": self._contract_data().get("daily", {})}
 
 
 class EvnMonthTotalSensor(EvnBaseSensor):
@@ -70,12 +89,11 @@ class EvnMonthTotalSensor(EvnBaseSensor):
 
     @property
     def unique_id(self) -> str:
-        return f"{self.coordinator.entry.entry_id}_month"
+        return f"{self.coordinator.entry.entry_id}{self._id_suffix}_month"
 
     @property
     def native_value(self):
-        daily = self.coordinator.data.get("daily", {})
-        # daily keys are dd/mm/yyyy within the current month already
+        daily = self._contract_data().get("daily", {})
         return round(sum(daily.values()), 2) if daily else None
 
 
@@ -85,11 +103,11 @@ class EvnMonthlySeriesSensor(EvnBaseSensor):
 
     @property
     def unique_id(self) -> str:
-        return f"{self.coordinator.entry.entry_id}_monthly"
+        return f"{self.coordinator.entry.entry_id}{self._id_suffix}_monthly"
 
     @property
     def _latest_month(self):
-        monthly = self.coordinator.data.get("monthly", {})
+        monthly = self._contract_data().get("monthly", {})
         if not monthly:
             return None, None
         current = dt.date.today().month
@@ -107,6 +125,7 @@ class EvnMonthlySeriesSensor(EvnBaseSensor):
         month, _ = self._latest_month
         return {
             "month": month,
-            "monthly": {str(k): v for k, v in self.coordinator.data.get("monthly", {}).items()},
-            "meter_point": self.coordinator.data.get("meter_point"),
+            "monthly": {str(k): v for k, v in self._contract_data().get("monthly", {}).items()},
+            "meter_point": self._contract_data().get("meter_point"),
+            "customer": self._ma_khang,
         }

@@ -1,17 +1,18 @@
 """Async-free (urllib) client for EVN CSKH daily/monthly electricity consumption.
 
 Flow (captured from EVN CSKH Android app v1.1.261217):
-  1. POST https://cskh.evn.com.vn/cskh/v1/auth/login
-     body {"username": phone, "password": password, "deviceInfo": {...}}
-     -> accessToken (15 min JWT), refreshToken (uuid), data.maKhang / data.maDviqly
-  2. POST /cskh/v1/auth/refresh (with cookie XCSKH-Secure-PREF=<refreshToken>)
-     body {"refreshToken", "maKhachhang", "donviquanly"} -> new tokens
-  3. GET  /cskh/v1/user/switch/{maKhang} -> regional accessToken
-  4. GET  https://apicskhevn.npc.com.vn/api/evn/customers/diemdo -> MA_DDO
-  5. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangngay
-     body {"MA_DVIQLY","MA_DDO","TU_NGAY":"dd/mm/yyyy","DEN_NGAY":"dd/mm/yyyy"}
-  6. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangthang
-     body {"MA_DVIQLY","MA_DDO","MA_KHANG","TU_THANG_NAM":"mm/yyyy","DEN_THANG_NAM":"mm/yyyy"}
+1. POST https://cskh.evn.com.vn/cskh/v1/auth/login
+   body {"username": phone, "password": password, "deviceInfo": {...}}
+   -> accessToken (15 min JWT), refreshToken (uuid), data.maKhang / data.maDviqly
+2. POST /cskh/v1/auth/refresh (cookie XCSKH-Secure-PREF=<refreshToken>)
+   body {"refreshToken", "maKhachhang", "donviquanly"} -> new tokens
+3. GET /cskh/v1/user/me -> list of contracts (maKhang) for this account
+4. GET /cskh/v1/user/switch/{maKhang} -> regional accessToken
+5. GET https://apicskhevn.npc.com.vn/api/evn/customers/diemdo -> MA_DDO
+6. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangngay
+   body {"MA_DVIQLY","MA_DDO","TU_NGAY":"dd/mm/yyyy","DEN_NGAY":"dd/mm/yyyy"}
+7. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/diennangthang
+   body {"MA_DVIQLY","MA_DDO","MA_KHANG","TU_THANG_NAM":"mm/yyyy","DEN_THANG_NAM":"mm/yyyy"}
 """
 
 from __future__ import annotations
@@ -29,9 +30,8 @@ COMMON_HEADERS = {
     "x-client-type": "APP",
     "x-client-channel": "APP",
     "x-app-version": "1.1.261217",
-    "content-type": "application/json",
+    "content-type": "application/json;charset=UTF-8",
     "user-agent": "okhttp/4.9.2",
-    "origin": "https://cskh.evn.com.vn",
 }
 
 DEFAULT_DEVICE_ID = "701a240fa9100166"
@@ -39,18 +39,23 @@ DEFAULT_DEVICE_TYPE = "Android/OnePlus 13R"
 
 
 class EvnCskhError(Exception):
-    """Generic EVN API error."""
+    """Base error for EVN CSKH client."""
 
 
 class EvnAuthError(EvnCskhError):
-    """Authentication or token error."""
+    """Authentication / token error."""
 
 
 class EvnCskhClient:
-    """Small client usable standalone or inside Home Assistant."""
+    """EVN CSKH API client (central auth + regional consumption APIs)."""
 
-    def __init__(self, phone: str, password: str, device_id: str = DEFAULT_DEVICE_ID,
-                 device_type: str = DEFAULT_DEVICE_TYPE) -> None:
+    def __init__(
+        self,
+        phone: str,
+        password: str,
+        device_id: str = DEFAULT_DEVICE_ID,
+        device_type: str = DEFAULT_DEVICE_TYPE,
+    ) -> None:
         self.phone = phone
         self.password = password
         self.device_id = device_id
@@ -61,17 +66,23 @@ class EvnCskhClient:
         self.ma_khang: str | None = None
         self.ma_dviqly: str | None = None
         self.ma_ddo: str | None = None
+        # Contract selected at login (used for token refresh).
+        self.default_ma_khang: str | None = None
+        self.default_ma_dviqly: str | None = None
 
-    def _request(self, method: str, url: str, body: dict | None = None,
-                 token: str | None = None, extra_headers: dict | None = None) -> tuple[int, dict | str]:
+    def _request(
+        self,
+        method: str,
+        url: str,
+        body: dict | None = None,
+        token: str | None = None,
+        extra_headers: dict | None = None,
+    ) -> tuple[int, object]:
         headers = dict(COMMON_HEADERS)
         if token:
             headers["authorization"] = f"Bearer {token}"
         if extra_headers:
             headers.update(extra_headers)
-        # The EVN gateway requires x-deviceid on refresh too (captured flow).
-        if extra_headers and "cookie" in extra_headers and "x-deviceid" not in headers:
-            headers["x-deviceid"] = self.device_id
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
@@ -106,15 +117,23 @@ class EvnCskhClient:
         self.ma_dviqly = info.get("maDviqly")
         if not self.ma_khang or not self.ma_dviqly:
             raise EvnAuthError("Login response missing maKhang/maDviqly")
+        self.default_ma_khang = self.ma_khang
+        self.default_ma_dviqly = self.ma_dviqly
         self.regional_token = None
+        self.ma_ddo = None
 
     def refresh(self) -> bool:
-        if not self.refresh_token or not self.ma_khang or not self.ma_dviqly:
+        if (not self.refresh_token or not self.default_ma_khang
+                or not self.default_ma_dviqly):
             return False
         status, payload = self._request(
-            "POST", f"{EVN_BASE}/auth/refresh",
-            {"refreshToken": self.refresh_token, "maKhachhang": self.ma_khang,
-             "donviquanly": self.ma_dviqly},
+            "POST",
+            f"{EVN_BASE}/auth/refresh",
+            {
+                "refreshToken": self.refresh_token,
+                "maKhachhang": self.default_ma_khang,
+                "donviquanly": self.default_ma_dviqly,
+            },
             extra_headers={"cookie": f"XCSKH-Secure-PREF={self.refresh_token}"},
         )
         if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
@@ -130,15 +149,31 @@ class EvnCskhClient:
         if not self.access_token and not self.refresh():
             self.login()
 
-    def switch_customer(self) -> str:
+    def fetch_customers(self) -> list[dict]:
+        """List all contracts (maKhang) linked to this account."""
         self.ensure_session()
-        status, payload = self._request("GET", f"{EVN_BASE}/user/switch/{self.ma_khang}",
+        status, payload = self._request("GET", f"{EVN_BASE}/user/me",
+                                        token=self.access_token)
+        if status == 401 and self.refresh():
+            status, payload = self._request("GET", f"{EVN_BASE}/user/me",
+                                            token=self.access_token)
+        if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
+            raise EvnCskhError(f"user/me failed ({status}): {payload}")
+        return payload.get("data") or []
+
+    def switch_customer(self, ma_khang: str | None = None) -> str:
+        self.ensure_session()
+        target = ma_khang or self.ma_khang
+        status, payload = self._request("GET", f"{EVN_BASE}/user/switch/{target}",
                                         token=self.access_token)
         if status != 200 or not isinstance(payload, dict) or not payload.get("success"):
             raise EvnAuthError(f"Switch customer failed ({status}): {payload}")
         token = (payload.get("data") or {}).get("accessToken")
         if not token:
             raise EvnAuthError("Switch response missing accessToken")
+        if target != self.ma_khang:
+            self.ma_khang = target
+            self.ma_ddo = None
         self.regional_token = token
         return token
 
