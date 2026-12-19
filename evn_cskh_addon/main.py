@@ -1,0 +1,87 @@
+"""EVN CSKH add-on: polls daily/monthly consumption and serves JSON + MQTT discovery."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from client import EvnCskhClient
+
+OPTIONS_PATH = "/data/options.json"
+
+
+def load_options() -> dict:
+    with open(OPTIONS_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class State:
+    def __init__(self) -> None:
+        self.data: dict = {"daily": {}, "monthly": {}, "customer": None, "meter_point": None}
+        self.error: str | None = None
+        self.updated_at: float | None = None
+
+
+STATE = State()
+
+
+def poll_loop(options: dict) -> None:
+    client = EvnCskhClient(options["phone"], options["password"])
+    while True:
+        try:
+            if client.regional_token is None:
+                if not client.refresh():
+                    client.login()
+            try:
+                daily = client.fetch_daily()
+            except Exception:
+                client.login()
+                client.switch_customer()
+                daily = client.fetch_daily()
+            monthly = client.fetch_monthly()
+            STATE.data = {
+                "daily": {d["NGAY"]: d["DIEN_TTHU"] for d in daily if "NGAY" in d},
+                "monthly": {str(d["THANG"]): d["DIEN_TTHU"] for d in monthly if "THANG" in d},
+                "customer": client.ma_khang,
+                "meter_point": client.ma_ddo,
+            }
+            STATE.error = None
+            STATE.updated_at = time.time()
+        except Exception as err:  # noqa: BLE001
+            STATE.error = str(err)
+        time.sleep(max(60, int(options.get("scan_interval_minutes", 60)) * 60))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path not in ("/", "/api/data"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        payload = json.dumps({
+            **STATE.data,
+            "error": STATE.error,
+            "updated_at": STATE.updated_at,
+        }, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, fmt: str, *args) -> None:
+        print(fmt % args, flush=True)
+
+
+def main() -> None:
+    options = load_options()
+    threading.Thread(target=poll_loop, args=(options,), daemon=True).start()
+    server = HTTPServer(("0.0.0.0", 8099), Handler)
+    print("EVN CSKH add-on listening on :8099", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
