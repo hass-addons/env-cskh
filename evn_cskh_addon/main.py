@@ -7,6 +7,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from billing import DEFAULT_VAT_PERCENT, calc_household_bill
 from client import EvnCskhClient
 
 OPTIONS_PATH = "/data/options.json"
@@ -41,11 +42,16 @@ def poll_loop(options: dict) -> None:
                 client.switch_customer()
                 daily = client.fetch_daily()
             monthly = client.fetch_monthly()
+            daily_map = {d["NGAY"]: d["DIEN_TTHU"] for d in daily if "NGAY" in d}
+            month_kwh = round(sum(daily_map.values()), 2) if daily_map else 0
+            vat_percent = float(options.get("vat_percent", DEFAULT_VAT_PERCENT))
             STATE.data = {
-                "daily": {d["NGAY"]: d["DIEN_TTHU"] for d in daily if "NGAY" in d},
+                "daily": daily_map,
                 "monthly": {str(d["THANG"]): d["DIEN_TTHU"] for d in monthly if "THANG" in d},
                 "customer": client.ma_khang,
                 "meter_point": client.ma_ddo,
+                "month_kwh": month_kwh,
+                "bill": calc_household_bill(month_kwh, vat_percent=vat_percent),
             }
             STATE.error = None
             STATE.updated_at = time.time()

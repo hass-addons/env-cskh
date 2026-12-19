@@ -21,5 +21,15 @@
       "invalid_auth": "Sai số điện thoại hoặc mật khẩu.",
       "no_contract_selected": "Bạn phải chọn ít nhất một hợp đồng."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "EVN CSKH",
+        "data": {
+          "vat_percent": "Thuế GTGT (%)"
+        }
+      }
+    }
   }
 }

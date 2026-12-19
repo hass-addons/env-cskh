@@ -6,9 +6,17 @@ import logging
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_CONTRACTS, CONF_PASSWORD, CONF_PHONE, DOMAIN
+from .const import (
+    CONF_CONTRACTS,
+    CONF_PASSWORD,
+    CONF_PHONE,
+    CONF_VAT_PERCENT,
+    DEFAULT_VAT_PERCENT,
+    DOMAIN,
+)
 from .evn_client import EvnCskhClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,3 +91,26 @@ class EvnCskhConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "contract_names": {k: names.get(k, k) for k in contracts},
         }
         return self.async_create_entry(title=f"EVN CSKH {', '.join(contracts)}", data=data)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return EvnCskhOptionsFlow()
+
+
+class EvnCskhOptionsFlow(config_entries.OptionsFlowWithReload):
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = self.config_entry.options.get(
+            CONF_VAT_PERCENT,
+            self.config_entry.data.get(CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT),
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(CONF_VAT_PERCENT, default=current): vol.All(
+                    vol.Coerce(float), vol.Range(min=0, max=100)
+                ),
+            }),
+        )

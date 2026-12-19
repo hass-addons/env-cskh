@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import datetime as dt
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EvnCoordinator, entry_contracts
-from .const import DOMAIN
+from .billing import calc_household_bill
+from .const import CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT, DOMAIN
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities) -> None:
@@ -18,6 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities) -> N
         entities.extend([
             EvnTodaySensor(coordinator, entry, ma_khang),
             EvnMonthTotalSensor(coordinator, entry, ma_khang),
+            EvnMonthCostSensor(coordinator, entry, ma_khang),
             EvnMonthlySeriesSensor(coordinator, entry, ma_khang),
         ])
     async_add_entities(entities)
@@ -103,8 +109,51 @@ class EvnMonthTotalSensor(EvnBaseSensor):
         return round(sum(daily.values()), 2) if daily else None
 
 
+class EvnMonthCostSensor(EvnBaseSensor):
+    _attr_name = "Tiền điện tháng này"
+    _attr_icon = "mdi:cash"
+    _attr_native_unit_of_measurement = "VND"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 0
+
+    @property
+    def unique_id(self) -> str:
+        return f"{self.coordinator.entry.entry_id}{self._id_suffix}_month_cost"
+
+    def _vat_percent(self) -> float:
+        entry = self.coordinator.entry
+        if CONF_VAT_PERCENT in entry.options:
+            return float(entry.options[CONF_VAT_PERCENT])
+        return float(entry.data.get(CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT))
+
+    def _bill(self) -> dict | None:
+        daily = self._contract_data().get("daily", {})
+        if not daily:
+            return None
+        return calc_household_bill(sum(daily.values()), vat_percent=self._vat_percent())
+
+    @property
+    def native_value(self):
+        bill = self._bill()
+        return None if bill is None else bill["total"]
+
+    @property
+    def extra_state_attributes(self):
+        bill = self._bill()
+        if not bill:
+            return {}
+        return {
+            "kwh": bill["kwh"],
+            "pretax": bill["pretax"],
+            "vat_percent": bill["vat_percent"],
+            "vat_amount": bill["vat_amount"],
+            "tiers": bill["tiers"],
+        }
+
+
 class EvnMonthlySeriesSensor(EvnBaseSensor):
-    _attr_name = "Điện năng theo tháng"
+    _attr_name = "Điện năng tháng trước"
     _attr_icon = "mdi:chart-bar"
 
     @property
@@ -112,23 +161,20 @@ class EvnMonthlySeriesSensor(EvnBaseSensor):
         return f"{self.coordinator.entry.entry_id}{self._id_suffix}_monthly"
 
     @property
-    def _latest_month(self):
+    def _previous_month(self):
         monthly = self._contract_data().get("monthly", {})
-        if not monthly:
-            return None, None
-        current = dt.date.today().month
-        if current in monthly:
-            return current, monthly[current]
-        latest = max(monthly)
-        return latest, monthly[latest]
+        previous = dt.date.today().month - 1 or 12
+        if previous in monthly:
+            return previous, monthly[previous]
+        return previous, None
 
     @property
     def native_value(self):
-        return self._latest_month[1]
+        return self._previous_month[1]
 
     @property
     def extra_state_attributes(self):
-        month, _ = self._latest_month
+        month, _ = self._previous_month
         data = self._contract_data()
         return {
             "month": month,

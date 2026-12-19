@@ -2,4 +2,6 @@ DOMAIN = "evn_cskh"
 CONF_PHONE = "phone"
 CONF_PASSWORD = "password"
 CONF_CONTRACTS = "contracts"
+CONF_VAT_PERCENT = "vat_percent"
 DEFAULT_SCAN_INTERVAL_MINUTES = 60
+DEFAULT_VAT_PERCENT = 8.0

@@ -15,7 +15,8 @@ Repo gồm:
 - Mỗi hợp đồng có 3 sensor:
   - `Điện năng hôm nay` (kWh, fallback ngày gần nhất nếu EVN chưa công bố hôm nay; attribute `daily` là tháng hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai).
   - `Điện năng tháng này` (kWh, tổng các ngày trong tháng).
-  - `Điện năng theo tháng` (kWh, attribute `monthly` chứa số liệu cả năm; `monthly_series` dạng `MM/YYYY`, tháng hiện tại lấy từ tổng ngày nếu EVN chưa công bố tháng).
+  - `Tiền điện tháng này` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT).
+  - `Điện năng tháng trước` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY` dùng cho biểu đồ).
 
 Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)): dùng `data_generator` đọc attribute `weekly` / `monthly_series`.
 - Add-on poll dữ liệu theo chu kỳ và serve JSON tại `http://<HA>:8100/api/data`.
@@ -26,12 +27,13 @@ Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexc
 2. Restart Home Assistant.
 3. Vào **Settings → Devices & services → Add integration → EVN CSKH**.
 4. Nhập SĐT + mật khẩu app EVN CSKH, chọn hợp đồng cần theo dõi.
+5. Tuỳ chọn: **Configure** trên integration để đổi `%` VAT (mặc định 8).
 
 ## Cài đặt add-on
 
 1. Vào **Settings → Add-ons → Add-on store → ⋮ → Repositories**.
 2. Thêm URL: `https://github.com/hass-addons/env-cskh`.
-3. Cài **EVN CSKH Monitor**, điền `phone`, `password`, `scan_interval_minutes`.
+3. Cài **EVN CSKH Monitor**, điền `phone`, `password`, `scan_interval_minutes`, `vat_percent` (mặc định 8).
 4. Start add-on. API: `GET http://<HA>:8100/api/data`.
 
 Ví dụ response `/api/data`:
@@ -42,6 +44,8 @@ Ví dụ response `/api/data`:
   "monthly": {"1": 614, "11": 509},
   "customer": "PA00EXAMPLE",
   "meter_point": "PA00EXAMPLE001",
+  "month_kwh": 385.66,
+  "bill": {"kwh": 386, "vat_percent": 8, "pretax": 957284, "vat_amount": 76583, "total": 1033867},
   "error": null,
   "updated_at": 1797679046.84
 }

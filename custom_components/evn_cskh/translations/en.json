@@ -21,5 +21,15 @@
       "invalid_auth": "Sai số điện thoại hoặc mật khẩu.",
       "no_contract_selected": "Select at least one contract."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "EVN CSKH",
+        "data": {
+          "vat_percent": "VAT (%)"
+        }
+      }
+    }
   }
 }
