@@ -1,7 +1,7 @@
 """Home Assistant integration for EVN CSKH electricity consumption."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -22,6 +22,40 @@ _LOGGER = logging.getLogger(__name__)
 from .evn_client import EvnCskhClient
 
 PLATFORMS = ["sensor"]
+DAILY_HISTORY_WEEKS = 12
+
+
+def _parse_dmy(value: str) -> date:
+    return datetime.strptime(value, "%d/%m/%Y").date()
+
+
+def _weekly_totals(daily: dict) -> dict:
+    """Sum daily kWh by ISO week; key is Monday as dd/mm/yyyy."""
+    weeks: dict[str, float] = {}
+    for raw_day, raw_val in daily.items():
+        try:
+            day = _parse_dmy(raw_day)
+            value = float(raw_val)
+        except (TypeError, ValueError):
+            continue
+        monday = day - timedelta(days=day.weekday())
+        key = monday.strftime("%d/%m/%Y")
+        weeks[key] = weeks.get(key, 0.0) + value
+    return {k: round(v, 2) for k, v in sorted(weeks.items(), key=lambda kv: _parse_dmy(kv[0]))}
+
+
+def _monthly_series(monthly: dict, daily: dict, today: date) -> dict:
+    """Year monthly kWh keyed MM/YYYY; fill current month from daily if EVN has not published it."""
+    series: dict[str, float] = {}
+    for month, value in monthly.items():
+        try:
+            series[f"{int(month):02d}/{today.year}"] = float(value)
+        except (TypeError, ValueError):
+            continue
+    current_key = f"{today.month:02d}/{today.year}"
+    if current_key not in series and daily:
+        series[current_key] = round(sum(float(v) for v in daily.values()), 2)
+    return dict(sorted(series.items(), key=lambda kv: datetime.strptime(kv[0], "%m/%Y")))
 
 
 def entry_contracts(entry: ConfigEntry) -> list[str]:
@@ -106,11 +140,25 @@ class EvnCoordinator(DataUpdateCoordinator):
 
     def _fetch_contract(self, ma_khang: str) -> dict:
         self.client.switch_customer(ma_khang)
-        daily = self.client.fetch_daily()
-        monthly = self.client.fetch_monthly()
+        today = date.today()
+        # Monday of the oldest week so the first weekly bar is a full week.
+        history_start = today - timedelta(days=today.weekday() + 7 * (DAILY_HISTORY_WEEKS - 1))
+        month_start = today.replace(day=1)
+        daily_rows = self.client.fetch_daily(start=history_start, end=today)
+        monthly_rows = self.client.fetch_monthly()
+        daily_history = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
+        daily = {
+            day: value
+            for day, value in daily_history.items()
+            if _parse_dmy(day) >= month_start
+        }
+        monthly = {int(d["THANG"]): d["DIEN_TTHU"] for d in monthly_rows if "THANG" in d}
         return {
-            "daily": {d["NGAY"]: d["DIEN_TTHU"] for d in daily if "NGAY" in d},
-            "monthly": {int(d["THANG"]): d["DIEN_TTHU"] for d in monthly if "THANG" in d},
+            "daily": daily,
+            "daily_history": daily_history,
+            "weekly": _weekly_totals(daily_history),
+            "monthly": monthly,
+            "monthly_series": _monthly_series(monthly, daily, today),
             "meter_point": self.client.ma_ddo,
             "customer": ma_khang,
         }

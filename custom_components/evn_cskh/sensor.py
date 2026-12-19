@@ -80,7 +80,13 @@ class EvnTodaySensor(EvnBaseSensor):
     @property
     def extra_state_attributes(self):
         date, _ = self._latest_day
-        return {"date": date, "daily": self._contract_data().get("daily", {})}
+        data = self._contract_data()
+        return {
+            "date": date,
+            "daily": data.get("daily", {}),
+            "daily_history": data.get("daily_history", {}),
+            "weekly": data.get("weekly", {}),
+        }
 
 
 class EvnMonthTotalSensor(EvnBaseSensor):
@@ -123,9 +129,11 @@ class EvnMonthlySeriesSensor(EvnBaseSensor):
     @property
     def extra_state_attributes(self):
         month, _ = self._latest_month
+        data = self._contract_data()
         return {
             "month": month,
-            "monthly": {str(k): v for k, v in self._contract_data().get("monthly", {}).items()},
-            "meter_point": self._contract_data().get("meter_point"),
+            "monthly": {str(k): v for k, v in data.get("monthly", {}).items()},
+            "monthly_series": data.get("monthly_series", {}),
+            "meter_point": data.get("meter_point"),
             "customer": self._ma_khang,
         }

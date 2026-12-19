@@ -13,9 +13,11 @@ Repo gồm:
 - Đăng nhập bằng SĐT/mật khẩu EVN CSKH, tự refresh token (JWT 15 phút).
 - Liệt kê và chọn nhiều hợp đồng (`maKhang`) trên cùng tài khoản qua `GET /user/me`.
 - Mỗi hợp đồng có 3 sensor:
-  - `Điện năng hôm nay` (kWh, fallback ngày gần nhất nếu EVN chưa công bố hôm nay; attribute `daily` chứa toàn bộ số liệu ngày trong tháng).
+  - `Điện năng hôm nay` (kWh, fallback ngày gần nhất nếu EVN chưa công bố hôm nay; attribute `daily` là tháng hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai).
   - `Điện năng tháng này` (kWh, tổng các ngày trong tháng).
-  - `Điện năng theo tháng` (kWh, attribute `monthly` chứa số liệu cả năm).
+  - `Điện năng theo tháng` (kWh, attribute `monthly` chứa số liệu cả năm; `monthly_series` dạng `MM/YYYY`, tháng hiện tại lấy từ tổng ngày nếu EVN chưa công bố tháng).
+
+Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)): dùng `data_generator` đọc attribute `weekly` / `monthly_series`.
 - Add-on poll dữ liệu theo chu kỳ và serve JSON tại `http://<HA>:8100/api/data`.
 
 ## Cài đặt custom integration
