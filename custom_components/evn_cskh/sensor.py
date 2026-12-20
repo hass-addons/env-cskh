@@ -60,7 +60,7 @@ class EvnBaseSensor(CoordinatorEntity[EvnCoordinator], SensorEntity):
 
 
 class EvnTodaySensor(EvnBaseSensor):
-    _attr_name = "Điện năng hôm nay"
+    _attr_name = "Điện năng hôm qua"
     _attr_icon = "mdi:flash"
 
     @property
@@ -69,13 +69,13 @@ class EvnTodaySensor(EvnBaseSensor):
 
     @property
     def _latest_day(self):
-        daily = self._contract_data().get("daily", {})
+        data = self._contract_data()
+        daily = data.get("daily_history") or data.get("daily") or {}
         if not daily:
             return None, None
-        today = dt.date.today().strftime("%d/%m/%Y")
-        if today in daily:
-            return today, daily[today]
-        # Data is usually published one day late; fall back to latest date.
+        yesterday = (dt.date.today() - dt.timedelta(days=1)).strftime("%d/%m/%Y")
+        if yesterday in daily:
+            return yesterday, daily[yesterday]
         latest = max(daily, key=lambda s: dt.datetime.strptime(s, "%d/%m/%Y"))
         return latest, daily[latest]
 
