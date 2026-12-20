@@ -107,6 +107,7 @@ class EvnBaseSensor(CoordinatorEntity[EvnCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, device_key)},
             "name": f"EVN CSKH {label}",
             "manufacturer": "EVN",
+            "model": "EVN CSKH",
         }
         self._id_suffix = "" if self._is_default else f"_{ma_khang}"
         self.entity_id = f"sensor.{DOMAIN}_{ma_khang.lower()}_{self._object_key}"

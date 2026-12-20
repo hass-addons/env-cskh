@@ -39,9 +39,9 @@ Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexc
 
 ## Cài đặt add-on
 
-1. Vào **Settings → Add-ons → Add-on store → ⋮ → Repositories**.
+1. Vào **Settings → Apps → Install app → ⋮ → Repositories**. Trên bản HA cũ mục này tên là **Add-ons / Add-on store**.
 2. Thêm URL: `https://github.com/hass-addons/env-cskh`.
-3. Cài **EVN CSKH Monitor**, điền `phone`, `password`, `scan_interval_minutes`, `vat_percent` (mặc định 8). Tuỳ chọn `cycle_overrides`: mỗi phần tử gồm `ma_khang`, `cycle_start_day`, `cycle_end_day` (1–31).
+3. Cài **EVN CSKH Monitor**, điền `phone`, `password`, `scan_interval_minutes`, `vat_percent` (mặc định 8). Tuỳ chọn `cycle_overrides`: mỗi phần tử gồm `ma_khang`, `cycle_start_day`, `cycle_end_day` (1–31). Add-on tự lấy mọi hợp đồng của tài khoản; không có bước chọn hợp đồng.
 4. Start add-on. API: `GET http://<HA>:8100/api/data`.
 
 Ví dụ response `/api/data`:

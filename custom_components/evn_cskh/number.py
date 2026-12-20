@@ -55,6 +55,7 @@ class EvnCycleDayNumber(CoordinatorEntity[EvnCoordinator], NumberEntity):
             "identifiers": {(DOMAIN, device_key)},
             "name": f"EVN CSKH {label}",
             "manufacturer": "EVN",
+            "model": "EVN CSKH",
         }
         self._id_suffix = "" if self._is_default else f"_{ma_khang}"
         if which == "start":

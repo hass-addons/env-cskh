@@ -1,9 +1,9 @@
 {
   "domain": "evn_cskh",
   "name": "EVN CSKH",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "config_flow": true,
-  "documentation": "https://github.com/example/evn-cskh-ha",
+  "documentation": "https://github.com/hass-addons/env-cskh",
   "requirements": [],
   "codeowners": [],
   "iot_class": "cloud_polling"
