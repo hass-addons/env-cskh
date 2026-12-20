@@ -15,11 +15,27 @@
         "data": {
           "contracts": "Contracts"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure EVN CSKH",
+        "description": "Could not load contracts from EVN CSKH. Submit to try again."
+      },
+      "reconfigure_contracts": {
+        "title": "Select contracts to monitor",
+        "description": "Keep the first current contract selected so existing dashboards keep working. Newly added contracts appear unchecked.",
+        "data": {
+          "contracts": "Contracts"
+        }
       }
     },
     "error": {
       "invalid_auth": "Invalid phone number or password.",
-      "no_contract_selected": "Select at least one contract."
+      "cannot_connect": "Could not connect to EVN CSKH.",
+      "no_contract_selected": "Select at least one contract.",
+      "default_contract_required": "Keep the first current contract selected."
+    },
+    "abort": {
+      "reconfigure_successful": "Reconfiguration successful."
     }
   },
   "options": {

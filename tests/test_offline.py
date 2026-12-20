@@ -122,6 +122,18 @@ class InvoiceTests(unittest.TestCase):
         self.assertIsNone(self.sensor._payment_status_label(None))
         self.assertEqual(f"{int(latest['month'])}/{int(latest['year'])}", "11/2026")
 
+    def test_ordered_contracts_keeps_default_first(self):
+        previous = ["PA00DEFAULT", "PA00SECOND"]
+        selected = ["PA00NEW", "PA00SECOND", "PA00DEFAULT"]
+        self.assertEqual(
+            self.integration.ordered_contracts(previous, selected),
+            ["PA00DEFAULT", "PA00SECOND", "PA00NEW"],
+        )
+        self.assertEqual(
+            self.integration.ordered_contracts(previous, ["PA00DEFAULT", "PA00NEW"]),
+            ["PA00DEFAULT", "PA00NEW"],
+        )
+
     def test_invoice_public_drops_customer_fields(self):
         public = self.integration._invoice_public(
             {
@@ -156,6 +168,14 @@ class TranslationTests(unittest.TestCase):
             set(english["config"]["step"]["user"]["data"]),
             set(vietnamese["config"]["step"]["user"]["data"]),
         )
+        self.assertEqual(
+            set(english["config"]["step"]["reconfigure_contracts"]["data"]),
+            set(vietnamese["config"]["step"]["reconfigure_contracts"]["data"]),
+        )
+        self.assertIn("default_contract_required", english["config"]["error"])
+        self.assertIn("default_contract_required", vietnamese["config"]["error"])
+        self.assertIn("reconfigure_successful", english["config"]["abort"])
+        self.assertIn("reconfigure_successful", vietnamese["config"]["abort"])
 
 
 class AddonConfigTests(unittest.TestCase):

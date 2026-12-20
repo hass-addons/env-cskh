@@ -15,11 +15,27 @@
         "data": {
           "contracts": "Chọn hợp đồng cần theo dõi"
         }
+      },
+      "reconfigure": {
+        "title": "Cấu hình lại EVN CSKH",
+        "description": "Không tải được danh sách hợp đồng từ EVN CSKH. Bấm gửi để thử lại."
+      },
+      "reconfigure_contracts": {
+        "title": "Chọn hợp đồng cần theo dõi",
+        "description": "Giữ hợp đồng đầu tiên đang theo dõi để dashboard hiện tại không bị đổi entity. Hợp đồng mới sẽ hiện và chưa được chọn sẵn.",
+        "data": {
+          "contracts": "Chọn hợp đồng cần theo dõi"
+        }
       }
     },
     "error": {
       "invalid_auth": "Sai số điện thoại hoặc mật khẩu.",
-      "no_contract_selected": "Bạn phải chọn ít nhất một hợp đồng."
+      "cannot_connect": "Không kết nối được EVN CSKH.",
+      "no_contract_selected": "Bạn phải chọn ít nhất một hợp đồng.",
+      "default_contract_required": "Phải giữ hợp đồng đầu tiên đang theo dõi."
+    },
+    "abort": {
+      "reconfigure_successful": "Cấu hình lại thành công."
     }
   },
   "options": {

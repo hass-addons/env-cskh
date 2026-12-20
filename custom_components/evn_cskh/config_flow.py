@@ -29,6 +29,7 @@ from .const import (
     DEFAULT_VAT_PERCENT,
     DOMAIN,
 )
+from . import ordered_contracts
 from .evn_client import EvnCskhClient, parse_cycle_day
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,6 +94,72 @@ class EvnCskhConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({
                 vol.Required(CONF_CONTRACTS, default=list(options)): cv.multi_select(options),
             }),
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        errors: dict[str, str] = {}
+        fetched_now = False
+        if not self._customers:
+            entry = self._get_reconfigure_entry()
+            client = EvnCskhClient(entry.data[CONF_PHONE], entry.data[CONF_PASSWORD])
+            try:
+                await self.hass.async_add_executor_job(client.login)
+                customers = await self.hass.async_add_executor_job(client.fetch_customers)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("EVN reconfigure login failed: %s", err)
+                errors["base"] = "cannot_connect"
+            else:
+                self._client = client
+                self._customers = customers or [
+                    {"maKhang": ma_khang, "tenKhang": ""}
+                    for ma_khang in _entry_contracts(entry)
+                ]
+                fetched_now = True
+        if errors or not self._customers:
+            return self.async_show_form(
+                step_id="reconfigure",
+                data_schema=vol.Schema({}),
+                errors=errors or {"base": "cannot_connect"},
+            )
+        if fetched_now:
+            user_input = None
+        return await self.async_step_reconfigure_contracts(user_input)
+
+    async def async_step_reconfigure_contracts(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        previous = _entry_contracts(entry)
+        options = {
+            c["maKhang"]: f"{c['maKhang']} - {c.get('tenKhang') or ''}"
+            for c in self._customers
+            if c.get("maKhang")
+        }
+        default = [ma_khang for ma_khang in previous if ma_khang in options]
+        schema = vol.Schema({
+            vol.Required(CONF_CONTRACTS, default=default): cv.multi_select(options),
+        })
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            selected = list(user_input[CONF_CONTRACTS])
+            if not selected:
+                errors["base"] = "no_contract_selected"
+            elif previous and previous[0] not in selected:
+                errors["base"] = "default_contract_required"
+            else:
+                ordered = ordered_contracts(previous, selected)
+                names = dict(entry.data.get("contract_names") or {})
+                names.update({k: options.get(k, k) for k in ordered})
+                return self.async_update_reload_and_abort(
+                    entry,
+                    title=f"EVN CSKH {', '.join(ordered)}",
+                    data_updates={
+                        CONF_CONTRACTS: ordered,
+                        "contract_names": {k: names.get(k, k) for k in ordered},
+                    },
+                )
+        return self.async_show_form(
+            step_id="reconfigure_contracts",
+            data_schema=schema,
+            errors=errors,
         )
 
     def _create_entry(self, phone: str, password: str, contracts: list[str], names: dict[str, str]):

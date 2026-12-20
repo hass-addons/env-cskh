@@ -205,6 +205,16 @@ def entry_contracts(entry: ConfigEntry) -> list[str]:
     return [entry.unique_id.split("-", 1)[-1]] if entry.unique_id else []
 
 
+def ordered_contracts(previous: list[str], selected: list[str]) -> list[str]:
+    """Keep previously selected contracts first so the default unique_id stays stable."""
+    selected_set = set(selected)
+    ordered = [ma_khang for ma_khang in previous if ma_khang in selected_set]
+    for ma_khang in selected:
+        if ma_khang not in ordered:
+            ordered.append(ma_khang)
+    return ordered
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Migrate old entries to multi-contract format."""
     if entry.version > 1:

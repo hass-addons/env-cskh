@@ -36,6 +36,7 @@ Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexc
 3. Vào **Settings → Devices & services → Add integration → EVN CSKH**.
 4. Nhập SĐT + mật khẩu app EVN CSKH, chọn hợp đồng cần theo dõi.
 5. Tuỳ chọn: **Configure** trên integration để đổi `%` VAT (mặc định 8). Override chu kỳ ngay trên trang device của từng hợp đồng bằng 2 ô ngày bắt đầu/kết thúc (1–31); đặt `0` để dùng lại chu kỳ EVN. Cũng có thể chỉnh trong **Configure**.
+6. Khi tài khoản EVN có hợp đồng mới: mở integration → **Reconfigure**, chọn thêm hợp đồng rồi lưu. Không xóa entry; entity và dashboard của hợp đồng cũ được giữ nguyên.
 
 ## Cài đặt add-on
 
