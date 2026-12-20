@@ -197,7 +197,7 @@ class EvnMonthCostSensor(EvnBaseSensor):
 
     @property
     def name(self) -> str:
-        return f"Tiền điện dự kiến tháng {_current_month()}"
+        return f"Tiền điện tháng {_current_month()} (dự kiến)"
 
     @property
     def unique_id(self) -> str:
