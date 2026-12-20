@@ -25,7 +25,7 @@ Repo gồm:
   - Button `Refresh` (`button.evn_cskh_<mã hợp đồng>_refresh`) poll API ngay, không chờ chu kỳ 60 phút. Coordinator lấy dữ liệu tất cả hợp đồng trong một lần, nên Refresh một hợp đồng cũng làm mới các hợp đồng còn lại.
 
 Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)):
-- Biểu đồ ngày theo chu kỳ: đọc `daily` + `cycle_start`/`cycle_end` của sensor điện năng tháng hiện tại.
+- Biểu đồ ngày: đọc `daily_history` của sensor ngày mới nhất và chỉ vẽ 7 ngày gần nhất.
 - Biểu đồ theo chu kỳ: đọc `cycle_series` của sensor điện năng tháng trước (giữ `weekly` / `monthly_series` cho biểu đồ tuần/tháng dương lịch).
 - Add-on poll dữ liệu theo chu kỳ và serve JSON tại `http://<HA>:8100/api/data`.
 
