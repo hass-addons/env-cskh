@@ -1,5 +1,5 @@
 name: EVN CSKH Monitor
-version: "0.1.1"
+version: "0.1.2"
 slug: evn_cskh_addon
 description: Theo dõi điện năng tiêu thụ ngày/tháng từ EVN CSKH
 url: https://github.com/hass-addons/env-cskh
@@ -15,10 +15,15 @@ options:
   password: ""
   scan_interval_minutes: 60
   vat_percent: 8
+  cycle_overrides: []
 schema:
   phone: str
   password: str
   scan_interval_minutes: int(5,1440)
   vat_percent: float(0,100)
+  cycle_overrides:
+    - ma_khang: str
+      cycle_start_day: int(1,31)
+      cycle_end_day: int(1,31)
 ports:
   8099/tcp: 8100

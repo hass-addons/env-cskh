@@ -26,10 +26,23 @@
     "step": {
       "init": {
         "title": "EVN CSKH",
+        "description": "Current cycles: {overrides}. Select a contract and fill start/end days (1–31) to override. Leave both days empty to clear the override and use the EVN cycle.",
         "data": {
-          "vat_percent": "VAT (%)"
+          "vat_percent": "VAT (%)",
+          "cycle_contract": "Contract to override",
+          "cycle_start_day": "Cycle start day",
+          "cycle_end_day": "Cycle end day"
+        },
+        "data_description": {
+          "cycle_contract": "Only the selected contract is changed. Other contracts keep their current cycle.",
+          "cycle_start_day": "Day of month, 1–31.",
+          "cycle_end_day": "Day of month, 1–31."
         }
       }
+    },
+    "error": {
+      "cycle_days_incomplete": "Fill both the start day and the end day, or leave both empty.",
+      "cycle_contract_required": "Select a contract before entering cycle days."
     }
   }
 }

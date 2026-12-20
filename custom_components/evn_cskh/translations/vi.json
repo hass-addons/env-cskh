@@ -26,10 +26,23 @@
     "step": {
       "init": {
         "title": "EVN CSKH",
+        "description": "Chu kỳ hiện tại: {overrides}. Chọn hợp đồng rồi điền ngày bắt đầu/kết thúc (1–31) để override. Để trống cả hai ngày để xoá override và dùng lại chu kỳ EVN.",
         "data": {
-          "vat_percent": "Thuế GTGT (%)"
+          "vat_percent": "Thuế GTGT (%)",
+          "cycle_contract": "Hợp đồng cần chỉnh chu kỳ",
+          "cycle_start_day": "Ngày bắt đầu chu kỳ",
+          "cycle_end_day": "Ngày kết thúc chu kỳ"
+        },
+        "data_description": {
+          "cycle_contract": "Chỉ hợp đồng được chọn mới bị thay đổi. Các hợp đồng khác giữ nguyên.",
+          "cycle_start_day": "Ngày trong tháng, 1–31.",
+          "cycle_end_day": "Ngày trong tháng, 1–31."
         }
       }
+    },
+    "error": {
+      "cycle_days_incomplete": "Cần điền cả ngày bắt đầu và ngày kết thúc, hoặc để trống cả hai.",
+      "cycle_contract_required": "Hãy chọn hợp đồng trước khi nhập ngày chu kỳ."
     }
   }
 }

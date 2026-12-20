@@ -322,3 +322,57 @@ def billing_cycle_for(today: dt.date, end_day: int) -> tuple[dt.date, dt.date]:
         end = clamp(next_year, next_month)
         start = clamp(today.year, today.month) + dt.timedelta(days=1)
     return start, end
+
+
+def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    month += delta
+    while month < 1:
+        month += 12
+        year -= 1
+    while month > 12:
+        month -= 12
+        year += 1
+    return year, month
+
+
+def _clamp_day(year: int, month: int, day: int) -> dt.date:
+    return dt.date(year, month, min(int(day), calendar.monthrange(year, month)[1]))
+
+
+def parse_cycle_day(value) -> int | None:
+    """Return a day of month 1-31, or None when the override is empty."""
+    if value in (None, "", 0, 0.0):
+        return None
+    try:
+        day = int(float(value))
+    except (TypeError, ValueError):
+        return None
+    if 1 <= day <= 31:
+        return day
+    return None
+
+
+def billing_cycle_from_days(today: dt.date, start_day: int, end_day: int) -> tuple[dt.date, dt.date]:
+    """Return (start, end) of the cycle containing `today` for start/end days of month.
+
+    When start_day > end_day the cycle wraps across months (30th -> 29th).
+    When start_day <= end_day the cycle stays in one month (1st -> 31st).
+    Days are clamped to the length of the month.
+    """
+    start_day = int(start_day)
+    end_day = int(end_day)
+    this_start = _clamp_day(today.year, today.month, start_day)
+    this_end = _clamp_day(today.year, today.month, end_day)
+    if start_day > end_day:
+        if today <= this_end:
+            prev_year, prev_month = _shift_month(today.year, today.month, -1)
+            return _clamp_day(prev_year, prev_month, start_day), this_end
+        next_year, next_month = _shift_month(today.year, today.month, 1)
+        return this_start, _clamp_day(next_year, next_month, end_day)
+    if today < this_start:
+        prev_year, prev_month = _shift_month(today.year, today.month, -1)
+        return (
+            _clamp_day(prev_year, prev_month, start_day),
+            _clamp_day(prev_year, prev_month, end_day),
+        )
+    return this_start, this_end

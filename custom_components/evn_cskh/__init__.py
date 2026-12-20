@@ -11,6 +11,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     CONF_CONTRACTS,
+    CONF_CYCLE_END_DAY,
+    CONF_CYCLE_OVERRIDES,
+    CONF_CYCLE_START_DAY,
     CONF_PASSWORD,
     CONF_PHONE,
     DEFAULT_SCAN_INTERVAL_MINUTES,
@@ -20,9 +23,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 # The client is bundled inside custom_components/evn_cskh/evn_client.py
-from .evn_client import EvnCskhClient
+from .evn_client import EvnCskhClient, billing_cycle_from_days, parse_cycle_day
 
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "number"]
 DAILY_HISTORY_WEEKS = 12
 
 
@@ -98,6 +101,63 @@ def _cycle_series(
     if active_key not in series and daily:
         series[active_key] = round(sum(float(v) for v in daily.values()), 2)
     return dict(sorted(series.items(), key=lambda kv: _parse_dmy(kv[0])))
+
+
+def cycle_override_for(entry: ConfigEntry, ma_khang: str) -> tuple[int, int] | None:
+    """Return (start_day, end_day) override for a contract, or None to use EVN."""
+    raw = entry.options.get(CONF_CYCLE_OVERRIDES)
+    if raw is None:
+        raw = entry.data.get(CONF_CYCLE_OVERRIDES) or {}
+    if not isinstance(raw, dict):
+        return None
+    current = raw.get(ma_khang) or {}
+    start = parse_cycle_day(current.get(CONF_CYCLE_START_DAY) if isinstance(current, dict) else None)
+    end = parse_cycle_day(current.get(CONF_CYCLE_END_DAY) if isinstance(current, dict) else None)
+    if start is None or end is None:
+        return None
+    return start, end
+
+
+def set_cycle_override(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    ma_khang: str,
+    start_day: int | None,
+    end_day: int | None,
+) -> None:
+    """Persist or clear the cycle day override for one contract."""
+    options = dict(entry.options)
+    raw = options.get(CONF_CYCLE_OVERRIDES)
+    if raw is None:
+        raw = entry.data.get(CONF_CYCLE_OVERRIDES) or {}
+    overrides = dict(raw) if isinstance(raw, dict) else {}
+    if start_day is None or end_day is None:
+        overrides.pop(ma_khang, None)
+    else:
+        overrides[ma_khang] = {
+            CONF_CYCLE_START_DAY: int(start_day),
+            CONF_CYCLE_END_DAY: int(end_day),
+        }
+    options[CONF_CYCLE_OVERRIDES] = overrides
+    hass.config_entries.async_update_entry(entry, options=options)
+
+
+def _cycle_series_from_days(daily_history: dict, start_day: int, end_day: int) -> dict:
+    """Group daily kWh by overridden cycle, keyed by cycle end dd/mm/yyyy."""
+    series: dict[str, float] = {}
+    for raw_day, raw_val in daily_history.items():
+        try:
+            day = _parse_dmy(raw_day)
+            value = float(raw_val)
+        except (TypeError, ValueError):
+            continue
+        _start, cycle_end = billing_cycle_from_days(day, start_day, end_day)
+        key = cycle_end.strftime("%d/%m/%Y")
+        series[key] = series.get(key, 0.0) + value
+    return {
+        key: round(value, 2)
+        for key, value in sorted(series.items(), key=lambda kv: _parse_dmy(kv[0]))
+    }
 
 
 def entry_contracts(entry: ConfigEntry) -> list[str]:
@@ -183,27 +243,43 @@ class EvnCoordinator(DataUpdateCoordinator):
     def _fetch_contract(self, ma_khang: str) -> dict:
         self.client.switch_customer(ma_khang)
         today = date.today()
-        cycle_start, cycle_end = self.client.current_billing_cycle(today)
+        override = cycle_override_for(self.entry, ma_khang)
+        if override:
+            cycle_start, cycle_end = billing_cycle_from_days(today, override[0], override[1])
+        else:
+            cycle_start, cycle_end = self.client.current_billing_cycle(today)
         # Monday of the oldest week so the first weekly bar is a full week.
         history_start = today - timedelta(days=today.weekday() + 7 * (DAILY_HISTORY_WEEKS - 1))
         fetch_start = min(history_start, cycle_start)
+        if override:
+            # Keep about a year of daily rows so cycle_series can follow the override.
+            fetch_start = min(fetch_start, today - timedelta(days=366))
         daily_rows = self.client.fetch_daily(start=fetch_start, end=today)
         monthly_rows = self.client.fetch_monthly()
         index_rows = self.client.fetch_meter_index(today.year)
-        daily_history = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
+        fetched_daily = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
+        daily_history = {
+            day: value
+            for day, value in fetched_daily.items()
+            if _parse_dmy(day) >= history_start
+        }
         daily = {
             day: value
-            for day, value in daily_history.items()
-            if _parse_dmy(day) >= cycle_start
+            for day, value in fetched_daily.items()
+            if cycle_start <= _parse_dmy(day) <= min(cycle_end, today)
         }
         monthly = {int(d["THANG"]): d["DIEN_TTHU"] for d in monthly_rows if "THANG" in d}
+        if override:
+            cycle_series = _cycle_series_from_days(fetched_daily, override[0], override[1])
+        else:
+            cycle_series = _cycle_series(index_rows, monthly, daily, cycle_start, cycle_end)
         return {
             "daily": daily,
             "daily_history": daily_history,
             "weekly": _weekly_totals(daily_history),
             "monthly": monthly,
             "monthly_series": _monthly_series(monthly, daily, today),
-            "cycle_series": _cycle_series(index_rows, monthly, daily, cycle_start, cycle_end),
+            "cycle_series": cycle_series,
             "cycle_start": cycle_start.strftime("%d/%m/%Y"),
             "cycle_end": cycle_end.strftime("%d/%m/%Y"),
             "meter_point": self.client.ma_ddo,

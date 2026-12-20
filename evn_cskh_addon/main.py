@@ -6,11 +6,11 @@ import os
 import threading
 import time
 import calendar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from billing import DEFAULT_VAT_PERCENT, calc_household_bill
-from client import EvnCskhClient
+from client import EvnCskhClient, billing_cycle_from_days, parse_cycle_day
 
 OPTIONS_PATH = "/data/options.json"
 
@@ -53,6 +53,73 @@ def _cycle_series(index_rows: list[dict], monthly: dict, daily: dict, cycle_star
     return dict(sorted(series.items(), key=lambda kv: _parse_dmy(kv[0])))
 
 
+def _cycle_override_for(options: dict, ma_khang: str) -> tuple[int, int] | None:
+    for item in options.get("cycle_overrides") or []:
+        if not isinstance(item, dict) or item.get("ma_khang") != ma_khang:
+            continue
+        start = parse_cycle_day(item.get("cycle_start_day"))
+        end = parse_cycle_day(item.get("cycle_end_day"))
+        if start is not None and end is not None:
+            return start, end
+    return None
+
+
+def _cycle_series_from_days(daily_history: dict, start_day: int, end_day: int) -> dict:
+    series: dict[str, float] = {}
+    for raw_day, raw_val in daily_history.items():
+        try:
+            day = _parse_dmy(raw_day)
+            value = float(raw_val)
+        except (TypeError, ValueError):
+            continue
+        _start, cycle_end = billing_cycle_from_days(day, start_day, end_day)
+        key = cycle_end.strftime("%d/%m/%Y")
+        series[key] = series.get(key, 0.0) + value
+    return {
+        key: round(value, 2)
+        for key, value in sorted(series.items(), key=lambda kv: _parse_dmy(kv[0]))
+    }
+
+
+def _fetch_contract(client: EvnCskhClient, ma_khang: str, options: dict, today: date) -> dict:
+    client.switch_customer(ma_khang)
+    if not client.ma_ddo:
+        client.fetch_meter_point()
+    override = _cycle_override_for(options, ma_khang)
+    if override:
+        cycle_start, cycle_end = billing_cycle_from_days(today, override[0], override[1])
+        daily_rows = client.fetch_daily(start=today - timedelta(days=366), end=today)
+    else:
+        cycle_start, cycle_end = client.current_billing_cycle(today)
+        daily_rows = client.fetch_daily(start=cycle_start, end=min(cycle_end, today))
+    monthly_rows = client.fetch_monthly()
+    index_rows = client.fetch_meter_index()
+    daily_history = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
+    daily_map = {
+        day: value
+        for day, value in daily_history.items()
+        if cycle_start <= _parse_dmy(day) <= min(cycle_end, today)
+    }
+    monthly_map = {str(d["THANG"]): d["DIEN_TTHU"] for d in monthly_rows if "THANG" in d}
+    month_kwh = round(sum(float(v) for v in daily_map.values()), 2) if daily_map else 0
+    vat_percent = float(options.get("vat_percent", DEFAULT_VAT_PERCENT))
+    if override:
+        cycle_series = _cycle_series_from_days(daily_history, override[0], override[1])
+    else:
+        cycle_series = _cycle_series(index_rows, monthly_map, daily_map, cycle_start, cycle_end)
+    return {
+        "daily": daily_map,
+        "monthly": monthly_map,
+        "cycle_series": cycle_series,
+        "cycle_start": cycle_start.strftime("%d/%m/%Y"),
+        "cycle_end": cycle_end.strftime("%d/%m/%Y"),
+        "customer": ma_khang,
+        "meter_point": client.ma_ddo,
+        "month_kwh": month_kwh,
+        "bill": calc_household_bill(month_kwh, vat_percent=vat_percent),
+    }
+
+
 def load_options() -> dict:
     with open(OPTIONS_PATH, encoding="utf-8") as fh:
         return json.load(fh)
@@ -85,33 +152,25 @@ def poll_loop(options: dict) -> None:
                     client.switch_customer()
             today = date.today()
             try:
-                if not client.ma_ddo:
-                    client.fetch_meter_point()
-                cycle_start, cycle_end = client.current_billing_cycle(today)
-                daily = client.fetch_daily(start=cycle_start, end=min(cycle_end, today))
+                customers = client.fetch_customers()
             except Exception:
                 client.login()
-                client.switch_customer()
-                if not client.ma_ddo:
-                    client.fetch_meter_point()
-                cycle_start, cycle_end = client.current_billing_cycle(today)
-                daily = client.fetch_daily(start=cycle_start, end=min(cycle_end, today))
-            monthly = client.fetch_monthly()
-            index_rows = client.fetch_meter_index()
-            daily_map = {d["NGAY"]: d["DIEN_TTHU"] for d in daily if "NGAY" in d}
-            monthly_map = {str(d["THANG"]): d["DIEN_TTHU"] for d in monthly if "THANG" in d}
-            month_kwh = round(sum(daily_map.values()), 2) if daily_map else 0
-            vat_percent = float(options.get("vat_percent", DEFAULT_VAT_PERCENT))
+                customers = client.fetch_customers()
+            contracts: dict[str, dict] = {}
+            default_ma = client.default_ma_khang or client.ma_khang
+            targets = [c["maKhang"] for c in customers if c.get("maKhang")] or ([default_ma] if default_ma else [])
+            for ma_khang in targets:
+                try:
+                    contracts[ma_khang] = _fetch_contract(client, ma_khang, options, today)
+                except Exception:
+                    client.login()
+                    contracts[ma_khang] = _fetch_contract(client, ma_khang, options, today)
+            if default_ma:
+                client.switch_customer(default_ma)
+            current = contracts.get(default_ma) or (next(iter(contracts.values())) if contracts else {})
             STATE.data = {
-                "daily": daily_map,
-                "monthly": monthly_map,
-                "cycle_series": _cycle_series(index_rows, monthly_map, daily_map, cycle_start, cycle_end),
-                "cycle_start": cycle_start.strftime("%d/%m/%Y"),
-                "cycle_end": cycle_end.strftime("%d/%m/%Y"),
-                "customer": client.ma_khang,
-                "meter_point": client.ma_ddo,
-                "month_kwh": month_kwh,
-                "bill": calc_household_bill(month_kwh, vat_percent=vat_percent),
+                **current,
+                "contracts": contracts,
             }
             STATE.error = None
             STATE.updated_at = time.time()
