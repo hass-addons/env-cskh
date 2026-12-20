@@ -24,6 +24,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities) -> N
 
 
 class EvnCycleDayNumber(CoordinatorEntity[EvnCoordinator], NumberEntity):
+    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
     _attr_native_min_value = 0
@@ -59,9 +60,12 @@ class EvnCycleDayNumber(CoordinatorEntity[EvnCoordinator], NumberEntity):
         if which == "start":
             self._attr_name = "Ngày bắt đầu chu kỳ"
             self._attr_icon = "mdi:calendar-start"
+            object_key = "cycle_start"
         else:
             self._attr_name = "Ngày kết thúc chu kỳ"
             self._attr_icon = "mdi:calendar-end"
+            object_key = "cycle_end"
+        self.entity_id = f"number.{DOMAIN}_{ma_khang.lower()}_{object_key}"
 
     @property
     def unique_id(self) -> str:

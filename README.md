@@ -13,16 +13,18 @@ Repo gồm:
 - Đăng nhập bằng SĐT/mật khẩu EVN CSKH, tự refresh token (JWT 15 phút).
 - Liệt kê và chọn nhiều hợp đồng (`maKhang`) trên cùng tài khoản qua `GET /user/me`.
 - Mỗi hợp đồng có chu kỳ tính tiền riêng (ví dụ `PA00EXAMPLE1`: 27 tháng trước → 26 tháng này), xác định từ `POST /tracuu/chisothang` (`NGAY_DKY`/`NGAY_CKY`). Có thể override ngày bắt đầu/kết thúc (1–31) theo từng hợp đồng; để trống thì vẫn dùng chu kỳ EVN.
-- Mỗi hợp đồng có 4 sensor:
-  - `Điện năng hôm qua` (kWh ngày hôm qua; EVN thường công bố chậm 1 ngày nên đây là số ngày mới nhất. Nếu thiếu hôm qua thì lấy ngày gần nhất đã có. Attribute `date` là ngày của số đó, `daily` là các ngày trong chu kỳ hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai).
-  - `Điện năng tháng này` (kWh, tổng các ngày trong chu kỳ tính tiền hiện tại; attribute `cycle_start`, `cycle_end`, `daily` là các ngày của chu kỳ).
-  - `Tiền điện tháng này` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT; tính theo chu kỳ tính tiền hiện tại).
-  - `Điện năng tháng trước` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY`, `cycle_series` dạng `dd/mm/yyyy` (ngày kết thúc chu kỳ)).
+- Mỗi hợp đồng có 9 sensor. Entity id dùng tiếng Anh và mã hợp đồng, ví dụ `sensor.evn_cskh_pa00example2_latest_day`:
+  - Ngày mới nhất API trả về, title dạng `Điện năng ngày dd/mm - Thứ ...` (ví dụ `Điện năng ngày 19/12 - Thứ Bảy`). EVN thường công bố chậm, đôi khi sau 0:00 vẫn chỉ có số của ngày kia. Attribute `date` là ngày của số đó, `daily` là các ngày trong chu kỳ hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai.
+  - `Điện năng tháng <n>` với `n` là tháng hiện tại, ví dụ `Điện năng tháng 12` (kWh, tổng các ngày trong chu kỳ tính tiền hiện tại; attribute `cycle_start`, `cycle_end`, `daily` là các ngày của chu kỳ).
+  - `Tiền điện dự kiến tháng <n>` với `n` là tháng hiện tại, ví dụ `Tiền điện dự kiến tháng 12` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT; tính theo chu kỳ tính tiền hiện tại). Entity id dạng `sensor.evn_cskh_<mã hợp đồng>_estimated_cost`.
+  - `Điện năng tháng <n>` với `n` là tháng trước, ví dụ `Điện năng tháng 11` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY`, `cycle_series` dạng `dd/mm/yyyy` (ngày kết thúc chu kỳ)).
+  - `Tiền điện tháng <n>` với `n` là tháng trước, ví dụ `Tiền điện tháng 11` (VND, `TONG_TIEN` trên hóa đơn EVN của tháng trước; attribute `kwh`, `pretax`, `vat_amount`, `cycle_start`/`cycle_end`, `payment_status`. Lấy từ `POST /tracuu/hoadon`).
+  - `Hóa đơn tháng`, `Trạng thái thanh toán`, `Ngày thanh toán`, `Kênh thanh toán` lấy từ hóa đơn mới nhất (`NGAY_PHANH`). `Hóa đơn tháng` hiện dạng `11/2026`. `DATT` hiện thành `Đã thanh toán`. Sensor trạng thái có thêm attribute hạn thanh toán, ngày phát hành, kỳ, kWh, tiền nợ, mã hóa đơn. Các sensor này nằm ở mục Diagnostic trên trang device để không xen giữa nhóm điện năng/tiền điện.
   - Trên trang device của từng hợp đồng có 2 ô cấu hình: `Ngày bắt đầu chu kỳ` và `Ngày kết thúc chu kỳ` (1–31). Đặt `0` để dùng lại chu kỳ EVN.
 
 Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)):
-- Biểu đồ ngày theo chu kỳ: đọc `daily` + `cycle_start`/`cycle_end` của `Điện năng tháng này`.
-- Biểu đồ theo chu kỳ: đọc `cycle_series` của `Điện năng tháng trước` (giữ `weekly` / `monthly_series` cho biểu đồ tuần/tháng dương lịch).
+- Biểu đồ ngày theo chu kỳ: đọc `daily` + `cycle_start`/`cycle_end` của sensor điện năng tháng hiện tại.
+- Biểu đồ theo chu kỳ: đọc `cycle_series` của sensor điện năng tháng trước (giữ `weekly` / `monthly_series` cho biểu đồ tuần/tháng dương lịch).
 - Add-on poll dữ liệu theo chu kỳ và serve JSON tại `http://<HA>:8100/api/data`.
 
 ## Cài đặt custom integration
@@ -80,6 +82,7 @@ Base khu vực (ví dụ NPC): `https://apicskhevn.npc.com.vn/api/evn`
 | POST | `/tracuu/diennangngay` | Điện năng theo ngày (`TU_NGAY`, `DEN_NGAY`: `dd/mm/yyyy`) |
 | POST | `/tracuu/diennangthang` | Điện năng theo tháng (`TU_THANG_NAM`, `DEN_THANG_NAM`: `mm/yyyy`) |
 | POST | `/tracuu/chisothang` | Chỉ số công tơ theo tháng; trả `NGAY_DKY`/`NGAY_CKY` để xác định chu kỳ tính tiền (`TU_THANG_NAM`, `DEN_THANG_NAM`: `mm/yyyy`) |
+| POST | `/tracuu/hoadon` | Hóa đơn tiền điện; hiện trả 3 hóa đơn gần nhất, gồm `TONG_TIEN`, `SO_TIEN`, `TIEN_GTGT`, `THANG`/`NAM`, `TTRANG_TTOAN`, `NGAY_TTOAN`, `KENH_THANH_TOAN` |
 
 ## Dùng thư viện Python
 

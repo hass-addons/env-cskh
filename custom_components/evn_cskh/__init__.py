@@ -33,6 +33,40 @@ def _parse_dmy(value: str) -> date:
     return datetime.strptime(value, "%d/%m/%Y").date()
 
 
+def _invoice_public(row: dict) -> dict | None:
+    """Keep billed amounts and cycle dates; drop customer name/address."""
+    try:
+        month = int(row["THANG"])
+        year = int(row["NAM"])
+        total = int(row["TONG_TIEN"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    item = {
+        "month": month,
+        "year": year,
+        "kwh": row.get("DIEN_TTHU"),
+        "pretax": row.get("SO_TIEN"),
+        "vat_amount": row.get("TIEN_GTGT"),
+        "total": total,
+        "cycle_start": row.get("NGAY_DKY"),
+        "cycle_end": row.get("NGAY_CKY"),
+        "issued": row.get("NGAY_PHANH"),
+        "due": row.get("HAN_TTOAN"),
+        "paid_at": row.get("NGAY_TTOAN"),
+        "payment_status": row.get("TTRANG_TTOAN"),
+        "payment_channel": row.get("KENH_THANH_TOAN"),
+        "payment_org": row.get("MA_TCHUC"),
+        "invoice_id": row.get("ID_HDON"),
+        "period": row.get("KY"),
+        "periods": row.get("SO_KY"),
+        "invoice_type": row.get("LOAI_HDON"),
+        "debt": row.get("TIEN_NO"),
+        "vat_debt": row.get("THUE_NO"),
+        "total_debt": row.get("TONG_NO"),
+    }
+    return item
+
+
 def _weekly_totals(daily: dict) -> dict:
     """Sum daily kWh by ISO week; key is Monday as dd/mm/yyyy."""
     weeks: dict[str, float] = {}
@@ -257,6 +291,8 @@ class EvnCoordinator(DataUpdateCoordinator):
         daily_rows = self.client.fetch_daily(start=fetch_start, end=today)
         monthly_rows = self.client.fetch_monthly()
         index_rows = self.client.fetch_meter_index(today.year)
+        invoice_rows = self.client.fetch_invoices(today.year)
+        invoices = [item for item in (_invoice_public(row) for row in invoice_rows) if item]
         fetched_daily = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
         daily_history = {
             day: value
@@ -282,6 +318,7 @@ class EvnCoordinator(DataUpdateCoordinator):
             "cycle_series": cycle_series,
             "cycle_start": cycle_start.strftime("%d/%m/%Y"),
             "cycle_end": cycle_end.strftime("%d/%m/%Y"),
+            "invoices": invoices,
             "meter_point": self.client.ma_ddo,
             "customer": ma_khang,
         }

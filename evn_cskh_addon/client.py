@@ -16,6 +16,9 @@ Flow (captured from EVN CSKH Android app v1.1.261217):
 8. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/chisothang
    body {"MA_DVIQLY","MA_DDO","MA_KHANG","TU_THANG_NAM":"mm/yyyy","DEN_THANG_NAM":"mm/yyyy"}
    -> billing cycle dates NGAY_DKY / NGAY_CKY (varies per contract)
+9. POST https://apicskhevn.npc.com.vn/api/evn/tracuu/hoadon
+   body {"MA_DVIQLY","MA_DDO","MA_KHANG","TU_THANG_NAM":"mm/yyyy","DEN_THANG_NAM":"mm/yyyy"}
+   -> recent invoices with TONG_TIEN / SO_TIEN / TIEN_GTGT (API currently returns the latest 3)
 """
 
 from __future__ import annotations
@@ -247,6 +250,19 @@ class EvnCskhClient:
             self.fetch_meter_point()
         year = year or dt.date.today().year
         return self._post_npc("tracuu/chisothang", {
+            "MA_DVIQLY": self.ma_dviqly,
+            "MA_DDO": self.ma_ddo,
+            "MA_KHANG": self.ma_khang,
+            "TU_THANG_NAM": f"01/{year}",
+            "DEN_THANG_NAM": f"12/{year}",
+        })
+
+    def fetch_invoices(self, year: int | None = None) -> list[dict]:
+        """Recent monthly invoices. EVN currently returns the latest 3 records."""
+        if not self.ma_ddo:
+            self.fetch_meter_point()
+        year = year or dt.date.today().year
+        return self._post_npc("tracuu/hoadon", {
             "MA_DVIQLY": self.ma_dviqly,
             "MA_DDO": self.ma_ddo,
             "MA_KHANG": self.ma_khang,
