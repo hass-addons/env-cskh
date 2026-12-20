@@ -108,6 +108,15 @@ class EvnMonthTotalSensor(EvnBaseSensor):
         daily = self._contract_data().get("daily", {})
         return round(sum(daily.values()), 2) if daily else None
 
+    @property
+    def extra_state_attributes(self):
+        data = self._contract_data()
+        return {
+            "cycle_start": data.get("cycle_start"),
+            "cycle_end": data.get("cycle_end"),
+            "daily": data.get("daily", {}),
+        }
+
 
 class EvnMonthCostSensor(EvnBaseSensor):
     _attr_name = "Tiền điện tháng này"
@@ -180,6 +189,7 @@ class EvnMonthlySeriesSensor(EvnBaseSensor):
             "month": month,
             "monthly": {str(k): v for k, v in data.get("monthly", {}).items()},
             "monthly_series": data.get("monthly_series", {}),
+            "cycle_series": data.get("cycle_series", {}),
             "meter_point": data.get("meter_point"),
             "customer": self._ma_khang,
         }

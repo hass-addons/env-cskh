@@ -12,13 +12,16 @@ Repo gồm:
 
 - Đăng nhập bằng SĐT/mật khẩu EVN CSKH, tự refresh token (JWT 15 phút).
 - Liệt kê và chọn nhiều hợp đồng (`maKhang`) trên cùng tài khoản qua `GET /user/me`.
-- Mỗi hợp đồng có 3 sensor:
-  - `Điện năng hôm nay` (kWh, fallback ngày gần nhất nếu EVN chưa công bố hôm nay; attribute `daily` là tháng hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai).
-  - `Điện năng tháng này` (kWh, tổng các ngày trong tháng).
-  - `Tiền điện tháng này` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT).
-  - `Điện năng tháng trước` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY` dùng cho biểu đồ).
+- Mỗi hợp đồng có chu kỳ tính tiền riêng (ví dụ `PA00EXAMPLE1`: 27 tháng trước → 26 tháng này), xác định từ `POST /tracuu/chisothang` (`NGAY_DKY`/`NGAY_CKY`).
+- Mỗi hợp đồng có 4 sensor:
+  - `Điện năng hôm nay` (kWh, fallback ngày gần nhất nếu EVN chưa công bố hôm nay; attribute `daily` là các ngày trong chu kỳ hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai).
+  - `Điện năng tháng này` (kWh, tổng các ngày trong chu kỳ tính tiền hiện tại; attribute `cycle_start`, `cycle_end`, `daily` là các ngày của chu kỳ).
+  - `Tiền điện tháng này` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT; tính theo chu kỳ tính tiền hiện tại).
+  - `Điện năng tháng trước` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY`, `cycle_series` dạng `dd/mm/yyyy` (ngày kết thúc chu kỳ)).
 
-Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)): dùng `data_generator` đọc attribute `weekly` / `monthly_series`.
+Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)):
+- Biểu đồ ngày theo chu kỳ: đọc `daily` + `cycle_start`/`cycle_end` của `Điện năng tháng này`.
+- Biểu đồ theo chu kỳ: đọc `cycle_series` của `Điện năng tháng trước` (giữ `weekly` / `monthly_series` cho biểu đồ tuần/tháng dương lịch).
 - Add-on poll dữ liệu theo chu kỳ và serve JSON tại `http://<HA>:8100/api/data`.
 
 ## Cài đặt custom integration
@@ -42,6 +45,9 @@ Ví dụ response `/api/data`:
 {
   "daily": {"18/12/2026": 29.89, "17/12/2026": 25.43},
   "monthly": {"1": 614, "11": 509},
+  "cycle_series": {"29/01/2026": 614, "26/02/2026": 563, "29/12/2026": 419.82},
+  "cycle_start": "30/11/2026",
+  "cycle_end": "29/12/2026",
   "customer": "PA00EXAMPLE",
   "meter_point": "PA00EXAMPLE001",
   "month_kwh": 385.66,
@@ -69,6 +75,7 @@ Base khu vực (ví dụ NPC): `https://apicskhevn.npc.com.vn/api/evn`
 | GET | `/customers/diemdo` | Lấy `MA_DDO` (điểm đo) |
 | POST | `/tracuu/diennangngay` | Điện năng theo ngày (`TU_NGAY`, `DEN_NGAY`: `dd/mm/yyyy`) |
 | POST | `/tracuu/diennangthang` | Điện năng theo tháng (`TU_THANG_NAM`, `DEN_THANG_NAM`: `mm/yyyy`) |
+| POST | `/tracuu/chisothang` | Chỉ số công tơ theo tháng; trả `NGAY_DKY`/`NGAY_CKY` để xác định chu kỳ tính tiền (`TU_THANG_NAM`, `DEN_THANG_NAM`: `mm/yyyy`) |
 
 ## Dùng thư viện Python
 
@@ -79,9 +86,10 @@ client = EvnCskhClient("0900000000", "password")
 client.login()
 for customer in client.fetch_customers():
     client.switch_customer(customer["maKhang"])
-    daily = client.fetch_daily()
+    cycle_start, cycle_end = client.current_billing_cycle()
+    daily = client.fetch_daily(start=cycle_start)
     monthly = client.fetch_monthly()
-    print(customer["maKhang"], len(daily), len(monthly))
+    print(customer["maKhang"], cycle_start, cycle_end, len(daily), len(monthly))
 ```
 
 ## Phát triển

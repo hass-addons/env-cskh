@@ -1,6 +1,7 @@
 """Home Assistant integration for EVN CSKH electricity consumption."""
 from __future__ import annotations
 
+import calendar
 from datetime import date, datetime, timedelta
 import logging
 
@@ -56,6 +57,47 @@ def _monthly_series(monthly: dict, daily: dict, today: date) -> dict:
     if current_key not in series and daily:
         series[current_key] = round(sum(float(v) for v in daily.values()), 2)
     return dict(sorted(series.items(), key=lambda kv: datetime.strptime(kv[0], "%m/%Y")))
+
+
+def _cycle_series(
+    index_rows: list[dict],
+    monthly: dict,
+    daily: dict,
+    cycle_start: date,
+    cycle_end: date,
+) -> dict:
+    """kWh per billing cycle keyed by cycle end dd/mm/yyyy; include active cycle."""
+    cycles: dict[tuple[int, int], dict] = {}
+    for row in index_rows:
+        try:
+            key = (int(row.get("NAM") or 0), int(row.get("THANG") or 0))
+            start = _parse_dmy(row["NGAY_DKY"])
+            end = _parse_dmy(row["NGAY_CKY"])
+            value = float(row.get("DIEN_TTHU") or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        cycle = cycles.setdefault(key, {"start": start, "end": end, "kwh": 0.0})
+        cycle["start"] = min(cycle["start"], start)
+        cycle["end"] = max(cycle["end"], end)
+        cycle["kwh"] += value
+    if not cycles and monthly:
+        year = cycle_end.year
+        for month, value in monthly.items():
+            try:
+                month = int(month)
+                day = min(cycle_end.day, calendar.monthrange(year, month)[1])
+                cycles[(year, month)] = {
+                    "start": cycle_start,
+                    "end": date(year, month, day),
+                    "kwh": float(value),
+                }
+            except (TypeError, ValueError):
+                continue
+    series = {cycle["end"].strftime("%d/%m/%Y"): round(cycle["kwh"], 2) for cycle in cycles.values()}
+    active_key = cycle_end.strftime("%d/%m/%Y")
+    if active_key not in series and daily:
+        series[active_key] = round(sum(float(v) for v in daily.values()), 2)
+    return dict(sorted(series.items(), key=lambda kv: _parse_dmy(kv[0])))
 
 
 def entry_contracts(entry: ConfigEntry) -> list[str]:
@@ -141,16 +183,18 @@ class EvnCoordinator(DataUpdateCoordinator):
     def _fetch_contract(self, ma_khang: str) -> dict:
         self.client.switch_customer(ma_khang)
         today = date.today()
+        cycle_start, cycle_end = self.client.current_billing_cycle(today)
         # Monday of the oldest week so the first weekly bar is a full week.
         history_start = today - timedelta(days=today.weekday() + 7 * (DAILY_HISTORY_WEEKS - 1))
-        month_start = today.replace(day=1)
-        daily_rows = self.client.fetch_daily(start=history_start, end=today)
+        fetch_start = min(history_start, cycle_start)
+        daily_rows = self.client.fetch_daily(start=fetch_start, end=today)
         monthly_rows = self.client.fetch_monthly()
+        index_rows = self.client.fetch_meter_index(today.year)
         daily_history = {d["NGAY"]: d["DIEN_TTHU"] for d in daily_rows if "NGAY" in d}
         daily = {
             day: value
             for day, value in daily_history.items()
-            if _parse_dmy(day) >= month_start
+            if _parse_dmy(day) >= cycle_start
         }
         monthly = {int(d["THANG"]): d["DIEN_TTHU"] for d in monthly_rows if "THANG" in d}
         return {
@@ -159,6 +203,9 @@ class EvnCoordinator(DataUpdateCoordinator):
             "weekly": _weekly_totals(daily_history),
             "monthly": monthly,
             "monthly_series": _monthly_series(monthly, daily, today),
+            "cycle_series": _cycle_series(index_rows, monthly, daily, cycle_start, cycle_end),
+            "cycle_start": cycle_start.strftime("%d/%m/%Y"),
+            "cycle_end": cycle_end.strftime("%d/%m/%Y"),
             "meter_point": self.client.ma_ddo,
             "customer": ma_khang,
         }
