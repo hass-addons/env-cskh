@@ -105,3 +105,10 @@ for customer in client.fetch_customers():
 
 - Không cần cài dependency ngoài cho integration/add-on (dùng stdlib + HA core).
 - Kiểm tra cú pháp: `python3 -m py_compile custom_components/evn_cskh/*.py evn_cskh/*.py evn_cskh_addon/*.py`.
+- Trước mỗi lần commit, chạy toàn bộ test:
+
+```bash
+scripts/run_tests.sh
+```
+
+`scripts/run_tests.sh` chạy unit test offline trong `tests/`, rồi `scripts/check_live_ha.py`. Script live đọc `.secrets/hass.txt`, kiểm tra sensor EVN, add-on `/api/data` và automation hóa đơn chưa thanh toán. Nếu HA không tới được thì lệnh fail.
