@@ -80,6 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities) -> N
             EvnInvoicePaymentStatusSensor(coordinator, entry, ma_khang),
             EvnInvoicePaidAtSensor(coordinator, entry, ma_khang),
             EvnInvoicePaymentChannelSensor(coordinator, entry, ma_khang),
+            EvnLastPollSensor(coordinator, entry, ma_khang),
         ])
     async_add_entities(entities)
 
@@ -428,3 +429,20 @@ class EvnInvoicePaymentChannelSensor(EvnBaseSensor):
         if not invoice:
             return None
         return invoice.get("payment_channel")
+
+
+class EvnLastPollSensor(EvnBaseSensor):
+    _attr_name = "Lần poll gần nhất"
+    _object_key = "last_poll"
+    _attr_icon = "mdi:clock-outline"
+    _attr_native_unit_of_measurement = None
+    _attr_state_class = None
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def unique_id(self) -> str:
+        return f"{self.coordinator.entry.entry_id}{self._id_suffix}_last_poll"
+
+    @property
+    def native_value(self):
+        return self.coordinator.last_update_success_time

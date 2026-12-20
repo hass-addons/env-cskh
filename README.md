@@ -13,14 +13,16 @@ Repo gồm:
 - Đăng nhập bằng SĐT/mật khẩu EVN CSKH, tự refresh token (JWT 15 phút).
 - Liệt kê và chọn nhiều hợp đồng (`maKhang`) trên cùng tài khoản qua `GET /user/me`.
 - Mỗi hợp đồng có chu kỳ tính tiền riêng (ví dụ `PA00EXAMPLE1`: 27 tháng trước → 26 tháng này), xác định từ `POST /tracuu/chisothang` (`NGAY_DKY`/`NGAY_CKY`). Có thể override ngày bắt đầu/kết thúc (1–31) theo từng hợp đồng; để trống thì vẫn dùng chu kỳ EVN.
-- Mỗi hợp đồng có 9 sensor. Entity id dùng tiếng Anh và mã hợp đồng, ví dụ `sensor.evn_cskh_pa00example2_latest_day`:
+- Mỗi hợp đồng có 10 sensor. Entity id dùng tiếng Anh và mã hợp đồng, ví dụ `sensor.evn_cskh_pa00example2_latest_day`:
   - Ngày mới nhất API trả về, title dạng `Điện năng ngày dd/mm - Thứ ...` (ví dụ `Điện năng ngày 19/12 - Thứ Bảy`). EVN thường công bố chậm, đôi khi sau 0:00 vẫn chỉ có số của ngày kia. Attribute `date` là ngày của số đó, `daily` là các ngày trong chu kỳ hiện tại, `daily_history` ~12 tuần, `weekly` tổng kWh theo tuần — tuần bắt đầu thứ Hai.
   - `Điện năng tháng <n>` với `n` là tháng hiện tại, ví dụ `Điện năng tháng 12` (kWh, tổng các ngày trong chu kỳ tính tiền hiện tại; attribute `cycle_start`, `cycle_end`, `daily` là các ngày của chu kỳ).
   - `Tiền điện dự kiến tháng <n>` với `n` là tháng hiện tại, ví dụ `Tiền điện dự kiến tháng 12` (VND, biểu giá sinh hoạt 5 bậc QĐ 2892/QĐ-BCT, 1 hộ, định mức tháng đủ; làm tròn kWh như EVN; đã gồm VAT; tính theo chu kỳ tính tiền hiện tại). Entity id dạng `sensor.evn_cskh_<mã hợp đồng>_estimated_cost`.
   - `Điện năng tháng <n>` với `n` là tháng trước, ví dụ `Điện năng tháng 11` (kWh tháng trước theo API EVN; attribute `monthly` chứa số liệu cả năm, `monthly_series` dạng `MM/YYYY`, `cycle_series` dạng `dd/mm/yyyy` (ngày kết thúc chu kỳ)).
   - `Tiền điện tháng <n>` với `n` là tháng trước, ví dụ `Tiền điện tháng 11` (VND, `TONG_TIEN` trên hóa đơn EVN của tháng trước; attribute `kwh`, `pretax`, `vat_amount`, `cycle_start`/`cycle_end`, `payment_status`. Lấy từ `POST /tracuu/hoadon`).
   - `Hóa đơn tháng`, `Trạng thái thanh toán`, `Ngày thanh toán`, `Kênh thanh toán` lấy từ hóa đơn mới nhất (`NGAY_PHANH`). `Hóa đơn tháng` hiện dạng `11/2026`. `DATT` hiện thành `Đã thanh toán`. Sensor trạng thái có thêm attribute hạn thanh toán, ngày phát hành, kỳ, kWh, tiền nợ, mã hóa đơn. Các sensor này nằm ở mục Diagnostic trên trang device để không xen giữa nhóm điện năng/tiền điện.
+  - `Lần poll gần nhất` (`sensor.evn_cskh_<mã hợp đồng>_last_poll`) là datetime lần poll API thành công gần nhất. Hai hợp đồng dùng chung một lần poll nên hiện cùng thời điểm.
   - Trên trang device của từng hợp đồng có 2 ô cấu hình: `Ngày bắt đầu chu kỳ` và `Ngày kết thúc chu kỳ` (1–31). Đặt `0` để dùng lại chu kỳ EVN.
+  - Button `Refresh` (`button.evn_cskh_<mã hợp đồng>_refresh`) poll API ngay, không chờ chu kỳ 60 phút. Coordinator lấy dữ liệu tất cả hợp đồng trong một lần, nên Refresh một hợp đồng cũng làm mới các hợp đồng còn lại.
 
 Biểu đồ Lovelace (cần [apexcharts-card](https://github.com/RomRider/apexcharts-card)):
 - Biểu đồ ngày theo chu kỳ: đọc `daily` + `cycle_start`/`cycle_end` của sensor điện năng tháng hiện tại.

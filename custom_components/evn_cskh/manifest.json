@@ -1,7 +1,7 @@
 {
   "domain": "evn_cskh",
   "name": "EVN CSKH",
-  "version": "0.1.11",
+  "version": "0.1.13",
   "config_flow": true,
   "documentation": "https://github.com/example/evn-cskh-ha",
   "requirements": [],

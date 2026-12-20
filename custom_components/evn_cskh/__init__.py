@@ -7,7 +7,7 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordinator, UpdateFailed
 
 from .const import (
     CONF_CONTRACTS,
@@ -25,7 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 # The client is bundled inside custom_components/evn_cskh/evn_client.py
 from .evn_client import EvnCskhClient, billing_cycle_from_days, parse_cycle_day
 
-PLATFORMS = ["sensor", "number"]
+PLATFORMS = ["sensor", "number", "button"]
 DAILY_HISTORY_WEEKS = 12
 
 
@@ -252,7 +252,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
-class EvnCoordinator(DataUpdateCoordinator):
+class EvnCoordinator(TimestampDataUpdateCoordinator):
     """Fetch daily + monthly consumption once per interval for every contract."""
 
     def __init__(self, hass: HomeAssistant, client: EvnCskhClient, entry: ConfigEntry) -> None:
